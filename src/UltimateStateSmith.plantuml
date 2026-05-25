@@ -1,0 +1,280 @@
+@startuml UltimateStateSmith
+' ============================================================================
+' ULTIMATE STATESMITH - PlantUML Feature Showcase
+' ============================================================================
+' Features that WORK:
+'   History [H]       Deep History "$HC"     4-Level Hierarchy
+'   Guards [cond]     [else]                 Self-transitions
+'   enter/exit/do     Notes                  TriggerMap
+'   ClassCode         DefaultFuncExpTemplate smDesignDescriber
+' ============================================================================
+
+scale 1200 width
+
+[*] --> MainRegion
+
+state MainRegion {
+  [*] --> Idle
+  
+  state Idle {
+    Idle: enter / on_idle_enter();
+    Idle: do / scan_for_work();
+    Idle: exit / on_idle_exit();
+  }
+  
+  Idle --> OperationalMode : START_WORK
+  Idle --> Processing : QUICK_TASK
+  Idle --> ErrorHandler : ERROR_DETECTED
+  Idle --> ShutdownMode : SHUTDOWN_REQ
+  
+  ' ======================================================================
+  ' OPERATIONAL MODE - 3 levels deep with HISTORY
+  ' ======================================================================
+  state OperationalMode {
+    [*] --> ManualMode
+    [H] --> ManualMode
+    
+    state ManualMode {
+      [*] --> ManualIdle
+      ManualIdle: enter / on_manual_enter();
+      ManualIdle: do / manual_operation();
+      ManualIdle: exit / on_manual_exit();
+      ManualIdle --> ManualActive : ACTIVATE
+      ManualActive --> ManualIdle : DEACTIVATE
+      ManualActive: enter / on_active_enter();
+      ManualActive: do / perform_operation();
+      ManualActive: exit / on_active_exit();
+    }
+    
+    state AutomatedMode {
+      [*] --> AutoProcess
+      state "$HC" as hc_auto<<hc>>
+      
+      state AutoProcess {
+        [*] --> InitPhase
+        InitPhase: enter / on_init_enter();
+        InitPhase: do / init_check();
+        InitPhase --> RunPhase : INIT_COMPLETE
+        
+        RunPhase: enter / on_run_enter();
+        RunPhase: do / run_task();
+        RunPhase --> CompletePhase : TASK_DONE
+        
+        RunPhase --> RunPhase : PAUSE [can_pause]
+        RunPhase --> RunPhase : RESUME [can_resume]
+        
+        CompletePhase: enter / on_complete_enter();
+        CompletePhase: do / finalize_task();
+        CompletePhase --> AutoProcess : COMPLETE_RESET
+      }
+    }
+    
+    state MonitoringMode {
+      [*] --> MonitorCheck
+      MonitorCheck: enter / on_monitor_check_enter();
+      MonitorCheck: do / check_all_conditions();
+      
+      MonitorCheck --> SafeOp : EVALUATE [is_safe]
+      MonitorCheck --> AlertOp : EVALUATE [can_alert && not_safe]
+      MonitorCheck --> EmergencyOp : EVALUATE [emergency && not_safe]
+      
+      SafeOp: enter / on_safe_enter();
+      SafeOp: do / safe_monitoring();
+      SafeOp --> MonitorCheck : MONITOR_CYCLE
+      
+      AlertOp: enter / on_alert_enter();
+      AlertOp: do / send_alert_notification();
+      AlertOp --> MonitorCheck : ALERT_ACK
+      
+      EmergencyOp: enter / on_emergency_enter();
+      EmergencyOp: do / trigger_emergency_protocol();
+      
+      MonitorCheck --> MonitorCheck : CHECK_TIMEOUT [checking_active]
+    }
+    
+    ManualMode --> AutomatedMode : MODE_SWITCH [can_switch]
+    ManualMode --> MonitoringMode : MODE_SWITCH [else]
+    AutomatedMode --> ManualMode : MODE_SWITCH [user_override]
+    AutomatedMode --> MonitoringMode : MODE_SWITCH [else]
+    MonitoringMode --> ManualMode : MODE_SWITCH [can_manual]
+    MonitoringMode --> AutomatedMode : MODE_SWITCH [else]
+  }
+  
+  ' ======================================================================
+  ' PROCESSING - 4 levels deep
+  ' ======================================================================
+  state Processing {
+    [*] --> ActiveTask
+    
+    state ActiveTask {
+      [*] --> TaskSelection
+      TaskSelection: enter / on_task_select_enter();
+      TaskSelection: do / display_available_tasks();
+      TaskSelection: TASK_SELECT / select_next_task();
+      TaskSelection: TASK_EXECUTE / execute_selected_task();
+      TaskSelection: TASK_COMPLETE / finalize_completed_task();
+      TaskSelection --> TaskExecution : TASK_CHOSEN
+      
+      state TaskExecution {
+        [*] --> TaskPhases
+        
+        state TaskPhases {
+          [*] --> SetupPhase
+          SetupPhase: enter / setup_environment();
+          SetupPhase: do / validate_setup_requirements();
+          SetupPhase --> ExecutePhase : SETUP_COMPLETE [setup_valid]
+          SetupPhase --> SetupPhase : SETUP_RETRY [retry_needed]
+          
+          ExecutePhase: enter / prepare_execution();
+          ExecutePhase: do / execute_task_step();
+          ExecutePhase --> VerifyPhase : STEP_EXECUTED
+          
+          VerifyPhase: enter / prepare_verification();
+          VerifyPhase: do / verify_task_result();
+          VerifyPhase --> TaskPhases : VERIFICATION_PASS
+          VerifyPhase --> ExecutePhase : VERIFICATION_FAIL [can_retry]
+          VerifyPhase --> VerifyPhase : CONTINUE_VERIFY [is_verifying]
+          
+          state TaskStep {
+            [*] --> StepA
+            StepA: enter / initialize_step_a();
+            StepA: do / execute_step_a();
+            StepA: exit / finalize_step_a();
+            StepA --> StepB : STEP_A_COMPLETE
+            StepB: enter / initialize_step_b();
+            StepB: do / execute_step_b();
+            StepB: exit / finalize_step_b();
+            StepB --> StepC : STEP_B_COMPLETE
+            StepC: enter / initialize_step_c();
+            StepC: do / execute_step_c();
+            StepC: exit / finalize_step_c();
+          }
+        }
+      }
+      
+      TaskExecution --> TaskSelection : TASK_CHANGED
+    }
+    
+    ActiveTask --> Idle : PROCESSING_COMPLETE
+    ActiveTask --> ErrorHandler : PROCESS_ERROR_OCCURRED
+  }
+  
+  ' ======================================================================
+  ' ERROR HANDLER
+  ' ======================================================================
+  state ErrorHandler {
+    [*] --> ErrorDetect
+    
+    ErrorDetect: enter / identify_error_type();
+    ErrorDetect: do / analyze_error_cause();
+    ErrorDetect --> RecoveryAttempt : ERROR_ANALYZED
+    ErrorDetect --> FatalError : FATAL_ERROR_DETECTED
+    ErrorDetect --> ErrorDetect : RETRY_ANALYSIS [retry_count < max_retries]
+    
+    RecoveryAttempt: enter / prepare_recovery_plan();
+    RecoveryAttempt: do / execute_recovery_strategy();
+    RecoveryAttempt --> Idle : RECOVERY_SUCCESS
+    RecoveryAttempt --> FatalError : RECOVERY_FAILED
+    
+    FatalError: enter / log_fatal_error_details();
+    FatalError: do / execute_safety_shutdown();
+    FatalError --> Idle : FATAL_HANDLED
+  }
+  
+  ' ======================================================================
+  ' SHUTDOWN
+  ' ======================================================================
+  state ShutdownMode {
+    [*] --> SavingProgress
+    
+    SavingProgress: enter / prepare_save_operation();
+    SavingProgress: do / save_current_state();
+    SavingProgress --> CleanupPhase : SAVE_COMPLETE
+    SavingProgress --> CleanupPhase : SKIP_SAVE [no_save_needed]
+    SavingProgress --> SavingProgress : SAVE_PROGRESS [saving_active]
+    
+    CleanupPhase: enter / prepare_cleanup_operations();
+    CleanupPhase: do / release_all_resources();
+    CleanupPhase --> PowerDown : CLEANUP_COMPLETE
+    
+    PowerDown: enter / initiate_power_down_sequence();
+    PowerDown: do / wait_for_shutdown_confirmation();
+  }
+  
+  EmergencyOp --> ErrorHandler : EMERGENCY_TRIGGERED
+  OperationalMode --> ShutdownMode : SHUTDOWN_REQ
+  Processing --> ShutdownMode : SHUTDOWN_REQ
+  ErrorHandler --> ShutdownMode : SHUTDOWN_REQ
+  ShutdownMode --> Idle : POWER_CYCLE
+}
+
+/'! $CONFIG : toml
+[SmRunnerSettings]
+transpilerId = "CSharp"
+outputCodeGenTimestamp = true
+outputStateSmithVersionInfo = true
+
+[SmRunnerSettings.smDesignDescriber]
+enabled = true
+outputDirectory = "."
+outputAncestorHandlers = true
+
+[SmRunnerSettings.smGraphJsonExporter]
+enabled = true
+outputDirectory = "."
+outputFileNamePostfix = ".meta.json"
+beforeTransformations = false
+afterTransformations = true
+
+[SmRunnerSettings.simulation]
+lowerDiagramDetail = false
+
+[RenderConfig]
+DefaultFuncExpTemplate = "_api.{AutoNameCopy()}"
+TriggerMap = """
+    START_WORK => START_WORK, RESUME_WORK, BEGIN
+    SHUTDOWN_REQ => SHUTDOWN, POWER_OFF, EMERGENCY_STOP, STOP
+    MODE_SWITCH => SWITCH_MODE, CHANGE_MODE, TOGGLE_MODE, CHANGE
+"""
+
+[RenderConfig.CSharp]
+Usings = """
+    using System;
+    using System.Collections.Generic;
+"""
+
+ClassCode = """
+    private readonly IUltimateStateSmithApi _api;
+    
+    public UltimateStateSmith(IUltimateStateSmithApi api)
+    {
+        _api = api;
+    }
+    
+    // Guard properties - map to _api values
+    public int retry_count => _api.RetryCount;
+    public int max_retries => _api.MaxRetries;
+    public bool is_safe => _api.IsSafe;
+    public bool can_alert => _api.CanAlert;
+    public bool emergency => _api.Emergency;
+    public bool not_safe => !_api.IsSafe;
+    public bool can_pause => _api.CanPause;
+    public bool can_resume => _api.CanResume;
+    public bool can_switch => _api.CanSwitch;
+    public bool user_override => _api.UserOverride;
+    public bool can_manual => _api.CanManual;
+    public bool checking_active => _api.CheckingActive;
+    public bool setup_valid => _api.SetupValid;
+    public bool retry_needed => _api.RetryNeeded;
+    public bool can_retry => _api.CanRetry;
+    public bool is_verifying => _api.IsVerifying;
+    public bool no_save_needed => _api.NoSaveNeeded;
+    public bool saving_active => _api.SavingActive;
+    
+    // Simple counter variables for demo
+    public int task_count = 0;
+    public int error_count = 0;
+"""
+'/
+
+@enduml
